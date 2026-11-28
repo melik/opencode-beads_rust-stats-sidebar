@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
-import { createSignal, For, Show } from "solid-js"
+import { For, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { hiddenSnapshot, type Snapshot } from "./beads.js"
 import { epicSummaryLine, statisticLine, taskLine } from "./display.js"
 import { createI18n } from "./i18n.js"
@@ -12,48 +13,50 @@ export default Plugin.define({
     const i18n = createI18n()
     const labelWidth = Math.max(...i18n.statuses.map((label) => label.length))
     const location = ctx.location ?? ctx.data.location.default()
-    const [snapshot, setSnapshot] = createSignal<Snapshot>(hiddenSnapshot())
+    const [snapshot, setSnapshot] = createStore<Snapshot>(hiddenSnapshot())
     let disposed = false
     let sequence = 0
+    const FAST_POLL_MS = 5000
+    const SLOW_POLL_MS = 30000
 
     async function refresh() {
       const request = ++sequence
       try {
         const next = await ctx.client.rpc(BeadsCurrent).get({}, { location }) as Snapshot
-        if (!disposed && request === sequence) setSnapshot(next)
+        if (!disposed && request === sequence) setSnapshot(reconcile(next, { key: "id" }))
       } catch {
-        if (!disposed && request === sequence) setSnapshot(hiddenSnapshot())
+        if (!disposed && request === sequence) setSnapshot(reconcile(hiddenSnapshot(), { key: "id" }))
       }
     }
 
     const remove = ctx.ui.slot({
       append: "sidebar.content",
       render: () => (
-        <Show when={snapshot().available}>
+        <Show when={snapshot.available}>
           <box flexDirection="column" paddingTop={1}>
             <text fg={ctx.theme.text.base}><b>Beads</b></text>
-            <text fg={ctx.theme.text.muted}>{i18n.total(snapshot().total)}</text>
+            <text fg={ctx.theme.text.muted}>{i18n.total(snapshot.total)}</text>
             <text fg={ctx.theme.text.muted}>
-              {statisticLine(i18n.statuses[0], snapshot().open, snapshot().total, labelWidth)}
+              {statisticLine(i18n.statuses[0], snapshot.open, snapshot.total, labelWidth)}
             </text>
             <text fg={ctx.theme.text.muted}>
-              {statisticLine(i18n.statuses[1], snapshot().inProgress, snapshot().total, labelWidth)}
+              {statisticLine(i18n.statuses[1], snapshot.inProgress, snapshot.total, labelWidth)}
             </text>
             <text fg={ctx.theme.text.muted}>
-              {statisticLine(i18n.statuses[2], snapshot().blocked, snapshot().total, labelWidth)}
+              {statisticLine(i18n.statuses[2], snapshot.blocked, snapshot.total, labelWidth)}
             </text>
-            <Show when={snapshot().deferred > 0}>
+            <Show when={snapshot.deferred > 0}>
               <text fg={ctx.theme.text.muted}>
-                {statisticLine(i18n.statuses[3], snapshot().deferred, snapshot().total, labelWidth)}
+                {statisticLine(i18n.statuses[3], snapshot.deferred, snapshot.total, labelWidth)}
               </text>
             </Show>
             <text fg={ctx.theme.text.muted}>
-              {statisticLine(i18n.statuses[4], snapshot().closed, snapshot().total, labelWidth)}
+              {statisticLine(i18n.statuses[4], snapshot.closed, snapshot.total, labelWidth)}
             </text>
-            <Show when={snapshot().epicsReady > 0}>
-              <text fg={ctx.theme.text.muted}>{i18n.epicsReady(snapshot().epicsReady)}</text>
+            <Show when={snapshot.epicsReady > 0}>
+              <text fg={ctx.theme.text.muted}>{i18n.epicsReady(snapshot.epicsReady)}</text>
             </Show>
-            <Show when={snapshot().plan}>
+            <Show when={snapshot.plan}>
               {(plan) => (
                 <box flexDirection="column" paddingTop={1}>
                   <Show when={plan().kind === "epic"}>
@@ -77,7 +80,10 @@ export default Plugin.define({
     let timer: ReturnType<typeof setTimeout> | undefined
     async function poll() {
       await refresh()
-      if (!disposed) timer = setTimeout(() => void poll(), 5000)
+      if (!disposed) {
+        const interval = snapshot.available ? FAST_POLL_MS : SLOW_POLL_MS
+        timer = setTimeout(() => void poll(), interval)
+      }
     }
     void poll()
     return () => {

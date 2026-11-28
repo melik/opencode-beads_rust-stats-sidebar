@@ -24,10 +24,8 @@ export const BeadsCurrent = Rpc.define({
             properties: {
               kind: { type: "string", enum: ["epic", "task"] },
               epicId: { type: "string" },
-              epicTitle: { type: "string" },
               done: { type: "integer", minimum: 0 },
               total: { type: "integer", minimum: 0 },
-              percent: { type: "integer", minimum: 0, maximum: 100 },
               tasks: {
                 type: "array",
                 items: {

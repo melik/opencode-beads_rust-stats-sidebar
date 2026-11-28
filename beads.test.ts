@@ -1,7 +1,12 @@
 import assert from "node:assert/strict"
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, test } from "node:test"
 import {
   classifyTaskStatus,
+  createSnapshotReader,
+  getBeadsSignature,
   hiddenSnapshot,
   parseSnapshot,
   readSnapshot,
@@ -116,7 +121,7 @@ describe("Beads sidebar snapshot", () => {
     assert.throws(() => parseSnapshot(invalidDeferred), /Invalid br count/)
   })
 
-  test("uses the five read-only br commands in the project directory", async () => {
+  test("uses the four read-only br commands in the project directory", async () => {
     const calls: string[] = []
     const snapshot = await readSnapshot("/project", undefined, stub({}, calls))
     assert.equal(snapshot.available, true)
@@ -126,7 +131,6 @@ describe("Beads sidebar snapshot", () => {
       "epic status --json",
       "list --status closed --json",
       "list --status in_progress --json",
-      "ready --json",
       "stats --json --no-activity",
     ])
   })
@@ -180,7 +184,7 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "task-new", title: "New task", status: "in_progress" }],
     })
-    assert.deepEqual(calls.slice(5), ["show task-new --json"])
+    assert.deepEqual(calls.slice(4), ["show task-new --json"])
   })
 
   test("falls back to the most recent closed task when nothing is in progress", async () => {
@@ -196,7 +200,7 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "closed-new", title: "New closed", status: "closed" }],
     })
-    assert.deepEqual(calls.slice(5), ["show closed-new --json"])
+    assert.deepEqual(calls.slice(4), ["show closed-new --json"])
   })
 
   test("shows the epic of the most recently closed task", async () => {
@@ -214,17 +218,15 @@ describe("Beads sidebar snapshot", () => {
     assert.deepEqual(snapshot.plan, {
       kind: "epic",
       epicId: "epic-1",
-      epicTitle: "Epic One",
       done: 1,
       total: 3,
-      percent: 33,
       tasks: [
         { id: "epic-1.1", title: "Ready child", status: "ready" },
         { id: "epic-1.2", title: "Blocked child", status: "blocked" },
         { id: "epic-1.3", title: "Closed child", status: "closed" },
       ],
     })
-    assert.deepEqual(calls.slice(5), ["show closed-new --json", "show epic-1 --json"])
+    assert.deepEqual(calls.slice(4), ["show closed-new --json", "ready --json", "show epic-1 --json"])
   })
 
   test("shows the epic of the most recent in-progress task", async () => {
@@ -242,7 +244,7 @@ describe("Beads sidebar snapshot", () => {
     assert.equal(snapshot.plan?.kind, "epic")
     assert.equal(snapshot.plan?.epicId, "epic-2")
     assert.deepEqual(snapshot.plan?.tasks, [{ id: "task-1", title: "Active task", status: "in_progress" }])
-    assert.deepEqual(calls.slice(5), ["show task-1 --json", "show epic-2 --json"])
+    assert.deepEqual(calls.slice(4), ["show task-1 --json", "ready --json", "show epic-2 --json"])
   })
 
   test("shows the epic block when br list omits the parent but br show provides it", async () => {
@@ -261,9 +263,8 @@ describe("Beads sidebar snapshot", () => {
 
     assert.equal(snapshot.plan?.kind, "epic")
     assert.equal(snapshot.plan?.epicId, "epic-2")
-    assert.equal(snapshot.plan?.epicTitle, "Epic Two")
     assert.deepEqual(snapshot.plan?.tasks, [{ id: "task-1", title: "Active task", status: "in_progress" }])
-    assert.deepEqual(calls.slice(5), ["show task-1 --json", "show epic-2 --json"])
+    assert.deepEqual(calls.slice(4), ["show task-1 --json", "ready --json", "show epic-2 --json"])
   })
 
   test("shows a single row when the current task has no parent epic", async () => {
@@ -278,7 +279,7 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "closed-new", title: "New closed", status: "closed" }],
     })
-    assert.deepEqual(closedCalls.slice(5), ["show closed-new --json"])
+    assert.deepEqual(closedCalls.slice(4), ["show closed-new --json"])
 
     const inProgressCalls: string[] = []
     const inProgressSnapshot = await readSnapshot("/project", undefined, stub({
@@ -291,7 +292,22 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "task-new", title: "New task", status: "in_progress" }],
     })
-    assert.deepEqual(inProgressCalls.slice(5), ["show task-new --json"])
+    assert.deepEqual(inProgressCalls.slice(4), ["show task-new --json"])
+  })
+
+  test("does not run br ready when the current task has no epic parent", async () => {
+    const calls: string[] = []
+    const snapshot = await readSnapshot("/project", undefined, stub({
+      inProgress: workspaceInProgress,
+      closed: emptyIssues,
+      show: { "task-new": JSON.stringify([{ id: "task-new", title: "New task" }]) },
+    }, calls))
+    assert.deepEqual(snapshot.plan, {
+      kind: "task",
+      tasks: [{ id: "task-new", title: "New task", status: "in_progress" }],
+    })
+    assert.ok(!calls.includes("ready --json"))
+    assert.deepEqual(calls.slice(4), ["show task-new --json"])
   })
 
   test("shows no plan when there is neither a closed nor an in-progress task", async () => {
@@ -299,7 +315,7 @@ describe("Beads sidebar snapshot", () => {
     const snapshot = await readSnapshot("/project", undefined, stub({}, calls))
     assert.equal(snapshot.available, true)
     assert.equal(snapshot.plan, undefined)
-    assert.deepEqual(calls.slice(5), [])
+    assert.deepEqual(calls.slice(4), [])
   })
 
   test("keeps the in-progress current task when the closed list is malformed or unavailable", async () => {
@@ -344,7 +360,9 @@ describe("Beads sidebar snapshot", () => {
       if (args[0] === "stats") return stats
       if (args[0] === "epic") return epics
       if (args[0] === "ready") throw new Error("ready unsupported")
+      if (args[0] === "list" && args.includes("in_progress")) return inProgress
       if (args[0] === "list") return emptyIssues
+      if (args[0] === "show" && args[1] === "task-1") return JSON.stringify([{ id: "task-1", title: "Active task", parent: "epic-2" }])
       throw new Error(`Unexpected br command: ${args.join(" ")}`)
     })
     assert.equal(failingReady.available, true)
@@ -353,7 +371,6 @@ describe("Beads sidebar snapshot", () => {
     const failingInProgress = await readSnapshot("/project", undefined, async (directory, args) => {
       if (args[0] === "stats") return stats
       if (args[0] === "epic") return epics
-      if (args[0] === "ready") return emptyReady
       if (args[0] === "list" && args.includes("in_progress")) throw new Error("list unsupported")
       if (args[0] === "list") return emptyIssues
       throw new Error(`Unexpected br command: ${args.join(" ")}`)
@@ -372,5 +389,208 @@ describe("Beads sidebar snapshot", () => {
     }))
     assert.equal(malformedEpic.available, true)
     assert.equal(malformedEpic.plan, undefined)
+  })
+})
+
+describe("Beads snapshot signature cache", () => {
+  test("returns a hidden snapshot without running br when .beads is absent", async () => {
+    let runs = 0
+    const reader = createSnapshotReader({
+      run: async () => {
+        runs += 1
+        throw new Error("br must not run")
+      },
+      getSignature: async () => undefined,
+    })
+
+    assert.deepEqual(await reader("/project"), hiddenSnapshot())
+    assert.equal(runs, 0)
+  })
+
+  test("reuses the cached snapshot when the signature is unchanged", async () => {
+    const calls: string[] = []
+    const reader = createSnapshotReader({
+      run: stub({}, calls),
+      getSignature: async () => "same",
+    })
+
+    const first = await reader("/project")
+    const second = await reader("/project")
+
+    assert.equal(first, second)
+    assert.equal(calls.filter((call) => call.startsWith("stats ")).length, 1)
+  })
+
+  test("re-reads when the signature changes", async () => {
+    const calls: string[] = []
+    const signatures = ["a", "b"]
+    const reader = createSnapshotReader({
+      run: stub({}, calls),
+      getSignature: async () => signatures.shift(),
+    })
+
+    await reader("/project")
+    await reader("/project")
+
+    assert.equal(calls.filter((call) => call.startsWith("stats ")).length, 2)
+  })
+
+  test("does not cache a failed read and retries on the next call", async () => {
+    const inner = stub()
+    let attempts = 0
+    const reader = createSnapshotReader({
+      run: async (directory, args) => {
+        if (args[0] === "stats") {
+          attempts += 1
+          if (attempts === 1) throw new Error("transient br failure")
+        }
+        return inner(directory, args)
+      },
+      getSignature: async () => "same",
+    })
+
+    const first = await reader("/project")
+
+    assert.equal(first.available, false)
+
+    const second = await reader("/project")
+
+    assert.equal(second.available, true)
+    assert.equal(attempts, 2)
+  })
+
+  test("does not cache a degraded read and retries on the next call", async () => {
+    const inner = stub()
+    let epicAttempts = 0
+    const reader = createSnapshotReader({
+      run: async (directory, args) => {
+        if (args[0] === "epic") {
+          epicAttempts += 1
+          if (epicAttempts === 1) throw new Error("transient epic failure")
+        }
+        return inner(directory, args)
+      },
+      getSignature: async () => "same",
+    })
+
+    const first = await reader("/project")
+
+    assert.equal(first.available, true)
+    assert.equal(first.epicsReady, 0)
+
+    const second = await reader("/project")
+
+    assert.equal(second.available, true)
+    assert.equal(epicAttempts, 2)
+  })
+
+  test("does not cache an aborted request and retries on the next call", async () => {
+    const calls: string[] = []
+    const reader = createSnapshotReader({
+      run: stub({}, calls),
+      getSignature: async () => "same",
+    })
+    const controller = new AbortController()
+    controller.abort()
+
+    await reader("/project", controller.signal)
+    await reader("/project")
+
+    assert.equal(calls.filter((call) => call.startsWith("stats ")).length, 2)
+  })
+
+  test("falls through to br when reading the signature throws", async () => {
+    const calls: string[] = []
+    const reader = createSnapshotReader({
+      run: stub({}, calls),
+      getSignature: async () => {
+        throw new Error("permission denied")
+      },
+    })
+
+    const snapshot = await reader("/project")
+
+    assert.equal(snapshot.available, true)
+    assert.notEqual(calls.length, 0)
+  })
+
+  test("finds .beads in a parent directory", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "beads-signature-parent-"))
+    try {
+      await mkdir(join(directory, ".beads"))
+      await writeFile(join(directory, ".beads", "beads.db"), "seed")
+      const rootSig = await getBeadsSignature(directory)
+      const childSig = await getBeadsSignature(join(directory, "packages", "app"))
+      assert.ok(rootSig?.includes("beads.db:"))
+      assert.equal(childSig, rootSig)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("ascends from a relative start path", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "beads-signature-relative-"))
+    const previousCwd = process.cwd()
+    try {
+      await mkdir(join(directory, ".beads"))
+      await writeFile(join(directory, ".beads", "beads.db"), "seed")
+      const nested = join(directory, "packages", "app")
+      await mkdir(nested, { recursive: true })
+      process.chdir(nested)
+      const relativeSig = await getBeadsSignature(".")
+      const absoluteSig = await getBeadsSignature(directory)
+      assert.notEqual(relativeSig, undefined)
+      assert.equal(relativeSig, absoluteSig)
+    } finally {
+      process.chdir(previousCwd)
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("computes a filesystem signature for .beads", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "beads-signature-"))
+    try {
+      assert.equal(await getBeadsSignature(directory), undefined)
+
+      await mkdir(join(directory, ".beads"))
+      const dbPath = join(directory, ".beads", "beads.db")
+      await writeFile(dbPath, "seed")
+
+      const before = await getBeadsSignature(directory)
+      assert.ok(before?.includes("beads.db:"))
+
+      await appendFile(dbPath, "-more")
+      const after = await getBeadsSignature(directory)
+      assert.notEqual(after, before)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("rejects when BEADS_DB is set", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "beads-signature-"))
+    try {
+      const previous = process.env.BEADS_DB
+      process.env.BEADS_DB = "/tmp/beads-custom.db"
+      try {
+        await assert.rejects(() => getBeadsSignature(directory), /BEADS_DB/)
+      } finally {
+        if (previous === undefined) delete process.env.BEADS_DB
+        else process.env.BEADS_DB = previous
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("rejects when the Beads database uses a non-standard name", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "beads-signature-"))
+    try {
+      await mkdir(join(directory, ".beads"))
+      await writeFile(join(directory, ".beads", "custom.db"), "x")
+      await assert.rejects(() => getBeadsSignature(directory), /Non-standard/)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 })

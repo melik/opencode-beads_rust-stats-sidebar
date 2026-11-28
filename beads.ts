@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process"
+import { readdir, stat } from "node:fs/promises"
+import { dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -14,10 +16,8 @@ export type PlanTask = {
 export type SnapshotPlan = {
   kind: "epic" | "task"
   epicId?: string
-  epicTitle?: string
   done?: number
   total?: number
-  percent?: number
   tasks: PlanTask[]
 }
 
@@ -195,14 +195,11 @@ async function readPlan(
   run: BrRunner,
   data: {
     epicStatusJson: string | null
-    readyJson: string | null
     inProgressJson: string | null
     closedJson: string | null
   },
 ): Promise<SnapshotPlan | undefined> {
   const epics = parseEpicStatus(required(data.epicStatusJson))
-  const ready = parseReadyTasks(required(data.readyJson))
-  const readyIds = new Set(ready.map((task) => task.id))
   const inProgress = parseIssueList(required(data.inProgressJson))
   const recentClosed = parseRecentClosed(data.closedJson)
   const recentInProgress = [...inProgress].sort(byUpdatedAtDescending)[0]
@@ -227,17 +224,20 @@ async function readPlan(
     }
   }
 
-  const tasks = parseEpicTasks(await run(directory, ["show", focus.id, "--json"], signal), readyIds)
+  const [readyJson, epicJson] = await Promise.all([
+    run(directory, ["ready", "--json"], signal),
+    run(directory, ["show", focus.id, "--json"], signal),
+  ])
+  const readyIds = new Set(parseReadyTasks(readyJson).map((task) => task.id))
+  const tasks = parseEpicTasks(epicJson, readyIds)
   const done = tasks.filter((task) => task.status === "closed").length
   const total = tasks.length
 
   return {
     kind: "epic",
     epicId: focus.id,
-    epicTitle: focus.title,
     done,
     total,
-    percent: total === 0 ? 0 : Math.round(done / total * 100),
     tasks,
   }
 }
@@ -257,28 +257,116 @@ export function parseSnapshot(statsJson: string, epicStatusJson?: string): Snaps
   }
 }
 
+export type SnapshotRead = { snapshot: Snapshot; complete: boolean }
+
+export async function readSnapshotResult(
+  directory: string,
+  signal?: AbortSignal,
+  run: BrRunner = runBr,
+): Promise<SnapshotRead> {
+  try {
+    const [stats, epics, inProgress, closed] = await Promise.all([
+      run(directory, ["stats", "--json", "--no-activity"], signal),
+      run(directory, ["epic", "status", "--json"], signal).catch(() => null),
+      run(directory, ["list", "--status", "in_progress", "--json"], signal).catch(() => null),
+      run(directory, ["list", "--status", "closed", "--json"], signal).catch(() => null),
+    ])
+    let complete = epics !== null && inProgress !== null && closed !== null
+    const snapshot = parseSnapshot(stats, epics ?? undefined)
+    try {
+      const plan = await readPlan(directory, signal, run, { epicStatusJson: epics, inProgressJson: inProgress, closedJson: closed })
+      if (plan) snapshot.plan = plan
+    } catch {
+      // Plan data is optional: keep the statistics visible when it cannot be built.
+      complete = false
+    }
+    return { snapshot, complete }
+  } catch {
+    return { snapshot: hiddenSnapshot(), complete: false }
+  }
+}
+
 export async function readSnapshot(
   directory: string,
   signal?: AbortSignal,
   run: BrRunner = runBr,
 ): Promise<Snapshot> {
-  try {
-    const [stats, epics, ready, inProgress, closed] = await Promise.all([
-      run(directory, ["stats", "--json", "--no-activity"], signal),
-      run(directory, ["epic", "status", "--json"], signal).catch(() => null),
-      run(directory, ["ready", "--json"], signal).catch(() => null),
-      run(directory, ["list", "--status", "in_progress", "--json"], signal).catch(() => null),
-      run(directory, ["list", "--status", "closed", "--json"], signal).catch(() => null),
-    ])
-    const snapshot = parseSnapshot(stats, epics ?? undefined)
+  return (await readSnapshotResult(directory, signal, run)).snapshot
+}
+
+const SIGNATURE_FILES = ["beads.db", "beads.db-wal", "beads.db-shm", "issues.jsonl"] as const
+
+function isEnoent(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException)?.code === "ENOENT"
+}
+
+async function findBeadsDir(start: string): Promise<string | undefined> {
+  let current = resolve(start)
+  for (;;) {
+    const candidate = join(current, ".beads")
     try {
-      const plan = await readPlan(directory, signal, run, { epicStatusJson: epics, readyJson: ready, inProgressJson: inProgress, closedJson: closed })
-      if (plan) snapshot.plan = plan
+      const info = await stat(candidate)
+      if (info.isDirectory()) return candidate
+    } catch (error) {
+      if (!isEnoent(error)) throw error
+    }
+    const parent = dirname(current)
+    if (parent === current) return undefined
+    current = parent
+  }
+}
+
+export async function getBeadsSignature(directory: string): Promise<string | undefined> {
+  if (process.env.BEADS_DB) {
+    throw new Error("BEADS_DB is set; signature cache is unavailable")
+  }
+
+  const beadsDir = await findBeadsDir(directory)
+  if (beadsDir === undefined) return undefined
+
+  const entries = await readdir(beadsDir)
+  if (entries.some((name) => name.endsWith(".db") && name !== "beads.db")) {
+    throw new Error("Non-standard Beads database name; signature cache is unavailable")
+  }
+
+  const parts: string[] = []
+  for (const name of SIGNATURE_FILES) {
+    try {
+      const info = await stat(join(beadsDir, name))
+      parts.push(`${name}:${info.size}:${info.mtimeMs}`)
     } catch {
-      // Plan data is optional: keep the statistics visible when it cannot be built.
+      parts.push(`${name}:missing`)
+    }
+  }
+  return parts.join("|")
+}
+
+export type SnapshotReader = (directory: string, signal?: AbortSignal) => Promise<Snapshot>
+
+export function createSnapshotReader(
+  options: { run?: BrRunner; getSignature?: (directory: string) => Promise<string | undefined> } = {},
+): SnapshotReader {
+  const run = options.run ?? runBr
+  const getSignature = options.getSignature ?? getBeadsSignature
+  const cache = new Map<string, { signature: string; snapshot: Snapshot }>()
+
+  return async (directory, signal) => {
+    let signature: string | undefined
+    try {
+      signature = await getSignature(directory)
+    } catch {
+      return readSnapshot(directory, signal, run)
+    }
+    if (signature === undefined) {
+      cache.delete(directory)
+      return hiddenSnapshot()
+    }
+    const cached = cache.get(directory)
+    if (cached && cached.signature === signature) return cached.snapshot
+    const { snapshot, complete } = await readSnapshotResult(directory, signal, run)
+    if (!signal?.aborted && complete && snapshot.available) {
+      cache.set(directory, { signature, snapshot })
     }
     return snapshot
-  } catch {
-    return hiddenSnapshot()
   }
 }
