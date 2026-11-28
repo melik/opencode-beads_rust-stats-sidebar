@@ -3,12 +3,12 @@ type Language = "ru" | "en"
 const translations = {
   ru: {
     total: (count: number) => `Всего задач: ${count}`,
-    statuses: ["Открыто", "В работе", "Блокировано", "Закрыто"],
+    statuses: ["Открыто", "В работе", "Блокировано", "Отложено", "Закрыто"],
     epicsReady: (count: number) => `Эпики готовые к закрытию: ${count}`,
   },
   en: {
     total: (count: number) => `Total tasks: ${count}`,
-    statuses: ["Open", "In progress", "Blocked", "Closed"],
+    statuses: ["Open", "In progress", "Blocked", "Deferred", "Closed"],
     epicsReady: (count: number) => `Epics ready to close: ${count}`,
   },
 }

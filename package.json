@@ -1,7 +1,7 @@
 {
   "name": "opencode-beads_rust-stats-sidebar",
-  "version": "1.1.1",
-  "description": "OpenCode V2 plugin that displays beads_rust (br) issue statistics, a focused epic with its tasks, and ready-to-close epics in the TUI sidebar.",
+  "version": "1.1.2",
+  "description": "OpenCode V2 plugin that displays beads_rust (br) issue statistics, the current task or its epic, and ready-to-close epics in the TUI sidebar.",
   "keywords": [
     "opencode",
     "opencode-plugin",
@@ -27,7 +27,6 @@
     "./tui": "./tui.tsx",
     "./rpc": "./rpc.ts"
   },
-  "main": "index.js",
   "files": [
     "index.ts",
     "tui.tsx",
@@ -44,7 +43,7 @@
     "prepublishOnly": "npm test && npm run typecheck"
   },
   "dependencies": {
-    "@opencode/plugin": "latest"
+    "@opencode/plugin": "^2.3.0"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

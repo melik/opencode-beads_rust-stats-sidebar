@@ -16,6 +16,7 @@ export const BeadsCurrent = Rpc.define({
           open: { type: "integer", minimum: 0 },
           inProgress: { type: "integer", minimum: 0 },
           blocked: { type: "integer", minimum: 0 },
+          deferred: { type: "integer", minimum: 0 },
           closed: { type: "integer", minimum: 0 },
           epicsReady: { type: "integer", minimum: 0 },
           plan: {
@@ -45,7 +46,7 @@ export const BeadsCurrent = Rpc.define({
             additionalProperties: false,
           },
         },
-        required: ["available", "total", "open", "inProgress", "blocked", "closed", "epicsReady"],
+        required: ["available", "total", "open", "inProgress", "blocked", "deferred", "closed", "epicsReady"],
         additionalProperties: false,
       },
       errors: {},

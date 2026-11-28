@@ -27,6 +27,7 @@ export type Snapshot = {
   open: number
   inProgress: number
   blocked: number
+  deferred: number
   closed: number
   epicsReady: number
   plan?: SnapshotPlan
@@ -48,7 +49,7 @@ export type InProgressTask = {
 export type BrRunner = (directory: string, args: readonly string[], signal?: AbortSignal) => Promise<string>
 
 export function hiddenSnapshot(): Snapshot {
-  return { available: false, total: 0, open: 0, inProgress: 0, blocked: 0, closed: 0, epicsReady: 0 }
+  return { available: false, total: 0, open: 0, inProgress: 0, blocked: 0, deferred: 0, closed: 0, epicsReady: 0 }
 }
 
 const runBr: BrRunner = async (directory, args, signal) => {
@@ -250,6 +251,7 @@ export function parseSnapshot(statsJson: string, epicStatusJson?: string): Snaps
     open: count(summary.open_issues),
     inProgress: count(summary.in_progress_issues),
     blocked: count(summary.blocked_issues),
+    deferred: summary.deferred_issues === undefined ? 0 : count(summary.deferred_issues),
     closed: count(summary.closed_issues),
     epicsReady: parseEpicCount(epicStatusJson),
   }

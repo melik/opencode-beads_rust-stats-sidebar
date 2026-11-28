@@ -33,11 +33,23 @@ export default Plugin.define({
           <box flexDirection="column" paddingTop={1}>
             <text fg={ctx.theme.text.base}><b>Beads</b></text>
             <text fg={ctx.theme.text.muted}>{i18n.total(snapshot().total)}</text>
-            {i18n.statuses.map((label, index) => (
+            <text fg={ctx.theme.text.muted}>
+              {statisticLine(i18n.statuses[0], snapshot().open, snapshot().total, labelWidth)}
+            </text>
+            <text fg={ctx.theme.text.muted}>
+              {statisticLine(i18n.statuses[1], snapshot().inProgress, snapshot().total, labelWidth)}
+            </text>
+            <text fg={ctx.theme.text.muted}>
+              {statisticLine(i18n.statuses[2], snapshot().blocked, snapshot().total, labelWidth)}
+            </text>
+            <Show when={snapshot().deferred > 0}>
               <text fg={ctx.theme.text.muted}>
-                {statisticLine(label, [snapshot().open, snapshot().inProgress, snapshot().blocked, snapshot().closed][index], snapshot().total, labelWidth)}
+                {statisticLine(i18n.statuses[3], snapshot().deferred, snapshot().total, labelWidth)}
               </text>
-            ))}
+            </Show>
+            <text fg={ctx.theme.text.muted}>
+              {statisticLine(i18n.statuses[4], snapshot().closed, snapshot().total, labelWidth)}
+            </text>
             <Show when={snapshot().epicsReady > 0}>
               <text fg={ctx.theme.text.muted}>{i18n.epicsReady(snapshot().epicsReady)}</text>
             </Show>

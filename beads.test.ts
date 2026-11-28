@@ -82,9 +82,38 @@ describe("Beads sidebar snapshot", () => {
       open: 4,
       inProgress: 2,
       blocked: 1,
+      deferred: 0,
       closed: 5,
       epicsReady: 0,
     })
+  })
+
+  test("reads the deferred counter from the stats summary", () => {
+    const withDeferred = JSON.stringify({
+      summary: {
+        total_issues: 12,
+        open_issues: 4,
+        in_progress_issues: 2,
+        blocked_issues: 1,
+        deferred_issues: 3,
+        closed_issues: 5,
+      },
+    })
+    assert.equal(parseSnapshot(withDeferred).deferred, 3)
+  })
+
+  test("rejects an invalid deferred counter", () => {
+    const invalidDeferred = JSON.stringify({
+      summary: {
+        total_issues: 12,
+        open_issues: 4,
+        in_progress_issues: 2,
+        blocked_issues: 1,
+        deferred_issues: -1,
+        closed_issues: 5,
+      },
+    })
+    assert.throws(() => parseSnapshot(invalidDeferred), /Invalid br count/)
   })
 
   test("uses the five read-only br commands in the project directory", async () => {
