@@ -2,8 +2,7 @@ name: npm publish
 
 on:
   push:
-    tags:
-      - '*'
+    tags: ['*']
 
 permissions:
   id-token: write  # Required for OIDC
