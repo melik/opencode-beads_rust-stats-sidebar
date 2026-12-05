@@ -43,7 +43,15 @@ jobs:
         run: npm ci
 
       - name: Test
+        env:
+          # Node parses test-runner flags only before positional file arguments,
+          # so `npm test -- --test-reporter=...` would silently drop them.
+          NODE_OPTIONS: --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results.xml
         run: npm test
+
+      - name: Summarize test results
+        if: always()
+        run: node scripts/test-summary.mjs test-results.xml "$GITHUB_STEP_SUMMARY"
 
       - name: Type check
         run: npm run typecheck
