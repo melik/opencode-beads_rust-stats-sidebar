@@ -40,7 +40,7 @@ export default Plugin.define({
         ...placement,
         render: () => (
           <Show when={snapshot.available}>
-            <box flexDirection="column" paddingTop={1}>
+            <box flexDirection="column">
               <text fg={ctx.theme.text.base}><b>Beads</b></text>
               <text fg={ctx.theme.text.muted}>{i18n.total(snapshot.total)}</text>
               <text fg={ctx.theme.text.muted}>
