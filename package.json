@@ -34,11 +34,12 @@
     "beads.ts",
     "display.ts",
     "i18n.ts",
+    "config.ts",
     "tsconfig.json",
     "README.md"
   ],
   "scripts": {
-    "test": "node --test beads.test.ts display.test.ts i18n.test.ts package.test.ts scripts/test-summary.test.mjs",
+    "test": "node --test beads.test.ts config.test.ts display.test.ts i18n.test.ts package.test.ts scripts/test-summary.test.mjs",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm test && npm run typecheck"
   },

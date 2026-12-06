@@ -115,6 +115,32 @@ opencode plugin update opencode-beads_rust-stats-sidebar
 
 OpenCode reloads configuration and plugin file changes. A full restart is usually not required.
 
+## Sidebar placement
+
+By default the block is appended inside the existing `sidebar.content` slot. A separate JSON file configures only this plugin's placement. It is not an `opencode.jsonc` field, and no `cli.json` plugin entry is needed for it.
+
+The plugin looks for `beads_rust-stats-sidebar.json` in two locations:
+
+- Project: `<project>/.opencode/beads_rust-stats-sidebar.json`
+- Global: `$XDG_CONFIG_HOME/opencode/beads_rust-stats-sidebar.json`, or `~/.config/opencode/beads_rust-stats-sidebar.json` when `XDG_CONFIG_HOME` is unset or empty
+
+If the project file exists, only it is used. Otherwise the global file is used. If neither exists, the default `renderAfterSidebar: false` applies. The two files are never merged.
+
+In the selected file, a missing `renderAfterSidebar` key means `false`, unknown keys are ignored, and a present `renderAfterSidebar` must be a boolean:
+
+```json
+{
+  "renderAfterSidebar": true
+}
+```
+
+- `false` means `append: "sidebar.content"`: the block is appended inside the existing `sidebar.content` slot, preserving the default behavior.
+- `true` means `after: "sidebar.content"`: the block is placed immediately after the `sidebar.content` slot.
+
+Invalid JSON, a non-object root value (such as `null` or an array), a non-boolean `renderAfterSidebar`, or a read error in the selected file produces a warning toast and falls back to safe appending. An invalid or unreadable project file never falls back to the global file.
+
+The plugin reads this file during TUI setup and each time `/reload` is processed, and never writes it. After editing, run `/reload` to apply the change; the file is not watched automatically.
+
 ## Localization and appearance
 
 A Russian system locale enables Russian labels. English is used for all other locales. The selection considers `LC_ALL`, `LC_MESSAGES`, `LANG`, and the `Intl` system locale.
@@ -141,6 +167,7 @@ The `Beads` heading is bold and uses the theme's primary text color. All other l
 - `tui.tsx`: the sidebar block and updates.
 - `display.ts`: bars, numbers, percentages, and task glyphs.
 - `i18n.ts`: system locale and labels.
+- `config.ts`: sidebar config loading, validation, and placement.
 
 ## Verification
 
