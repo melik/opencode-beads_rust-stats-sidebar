@@ -8,7 +8,6 @@ An OpenCode V2 plugin that displays [beads_rust](https://github.com/Dicklesworth
 
 ## What it displays
 
-- The total number of tasks.
 - Counts of open, in-progress, blocked, deferred, and closed tasks.
 - A `Deferred` row appears before the `Closed` row only when there are deferred tasks.
 - A 10-character bar and percentage of the total for each category.
@@ -22,7 +21,6 @@ Example: tasks in an epic
 
 ```text
 Beads
-Total tasks: 8
 Open        ■■■■■□□□□□ 4 (50%)
 In progress ■■■□□□□□□□ 2 (25%)
 Blocked     ■■■□□□□□□□ 2 (25%)
@@ -41,7 +39,6 @@ Example: a single current task
 
 ```text
 Beads
-Total tasks: 8
 Open        ■■■■■□□□□□ 4 (50%)
 In progress ■■■□□□□□□□ 2 (25%)
 Blocked     ■■■□□□□□□□ 2 (25%)

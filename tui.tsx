@@ -42,16 +42,19 @@ export default Plugin.define({
           <Show when={snapshot.available}>
             <box flexDirection="column">
               <text fg={ctx.theme.text.base}><b>Beads</b></text>
-              <text fg={ctx.theme.text.muted}>{i18n.total(snapshot.total)}</text>
               <text fg={ctx.theme.text.muted}>
                 {statisticLine(i18n.statuses[0], snapshot.open, snapshot.total, labelWidth)}
               </text>
-              <text fg={ctx.theme.text.muted}>
-                {statisticLine(i18n.statuses[1], snapshot.inProgress, snapshot.total, labelWidth)}
-              </text>
-              <text fg={ctx.theme.text.muted}>
-                {statisticLine(i18n.statuses[2], snapshot.blocked, snapshot.total, labelWidth)}
-              </text>
+              <Show when={snapshot.inProgress > 0}>
+                <text fg={ctx.theme.text.muted}>
+                  {statisticLine(i18n.statuses[1], snapshot.inProgress, snapshot.total, labelWidth)}
+                </text>
+              </Show>
+              <Show when={snapshot.blocked > 0}>
+                <text fg={ctx.theme.text.muted}>
+                  {statisticLine(i18n.statuses[2], snapshot.blocked, snapshot.total, labelWidth)}
+                </text>
+              </Show>
               <Show when={snapshot.deferred > 0}>
                 <text fg={ctx.theme.text.muted}>
                   {statisticLine(i18n.statuses[3], snapshot.deferred, snapshot.total, labelWidth)}

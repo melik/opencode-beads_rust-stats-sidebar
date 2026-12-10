@@ -21,12 +21,10 @@ describe("Beads sidebar localization", () => {
 
   test("translates all interface labels", () => {
     const ru = createI18n("ru-RU")
-    assert.equal(ru.total(12), "Всего задач: 12")
     assert.deepEqual(ru.statuses, ["Открыто", "В работе", "Блокировано", "Отложено", "Закрыто"])
 
     for (const locale of ["en-US", "de-DE"]) {
       const en = createI18n(locale)
-      assert.equal(en.total(12), "Total tasks: 12")
       assert.deepEqual(en.statuses, ["Open", "In progress", "Blocked", "Deferred", "Closed"])
       assert.equal(en.epicsReady(1), "Epics ready to close: 1")
       assert.equal(en.epicsReady(2), "Epics ready to close: 2")
