@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
+### Changed
+
+- The `In progress` and `Blocked` statistics rows are now hidden when their counts are zero.
+
+### Removed
+
+- Removed the `Total tasks` summary row and its unused localization strings.
+
 ## [1.3.1] - 2026-12-06
 
 ### Fixed
