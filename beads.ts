@@ -83,6 +83,10 @@ function optionalText(value: unknown): string | undefined {
   return text(value)
 }
 
+function showArgs(id: string): string[] {
+  return ["show", "--json", "--", id]
+}
+
 function parseParent(issueJson: string): string | undefined {
   const shown = JSON.parse(issueJson)
   if (!Array.isArray(shown) || shown.length === 0) throw new Error("Invalid br show")
@@ -208,7 +212,7 @@ async function readPlan(
 
   let parentId: string | undefined
   try {
-    parentId = parseParent(await run(directory, ["show", currentTask.id, "--json"], signal))
+    parentId = parseParent(await run(directory, showArgs(currentTask.id), signal))
   } catch {
     parentId = undefined
   }
@@ -226,7 +230,7 @@ async function readPlan(
 
   const [readyJson, epicJson] = await Promise.all([
     run(directory, ["ready", "--json"], signal),
-    run(directory, ["show", focus.id, "--json"], signal),
+    run(directory, showArgs(focus.id), signal),
   ])
   const readyIds = new Set(parseReadyTasks(readyJson).map((task) => task.id))
   const tasks = parseEpicTasks(epicJson, readyIds)

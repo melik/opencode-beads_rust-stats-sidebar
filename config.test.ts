@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "node:test"
@@ -313,6 +313,39 @@ describe("sidebar config loading", () => {
       assert.equal(result.scope, "project")
       assert.equal(result.path, projectConfigPath(f))
       assert.match(result.warning ?? "", /Failed to read/)
+      assert.ok(result.warning?.includes(projectConfigPath(f)))
+    } finally {
+      cleanup(f)
+    }
+  })
+
+  test("warns and never applies the global config when the project config is not a regular file", () => {
+    const f = fixture()
+    try {
+      mkdirSync(join(f.project, ".opencode"), { recursive: true })
+      symlinkSync("/dev/null", projectConfigPath(f))
+      writeHomeConfig(f, '{"renderAfterSidebar": true}')
+      const result = loadSidebarConfig({ directory: f.project, env: {}, home: f.home })
+      assert.equal(result.settings.renderAfterSidebar, false)
+      assert.equal(result.scope, "project")
+      assert.equal(result.path, projectConfigPath(f))
+      assert.match(result.warning ?? "", /not a regular file/)
+      assert.ok(result.warning?.includes(projectConfigPath(f)))
+    } finally {
+      cleanup(f)
+    }
+  })
+
+  test("warns and never applies the global config when the project config is too large", () => {
+    const f = fixture()
+    try {
+      writeProjectConfig(f, `{"renderAfterSidebar": true}${" ".repeat(64 * 1024)}`)
+      writeHomeConfig(f, '{"renderAfterSidebar": true}')
+      const result = loadSidebarConfig({ directory: f.project, env: {}, home: f.home })
+      assert.equal(result.settings.renderAfterSidebar, false)
+      assert.equal(result.scope, "project")
+      assert.equal(result.path, projectConfigPath(f))
+      assert.match(result.warning ?? "", /file is too large/)
       assert.ok(result.warning?.includes(projectConfigPath(f)))
     } finally {
       cleanup(f)

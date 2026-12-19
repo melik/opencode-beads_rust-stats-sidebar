@@ -34,6 +34,7 @@ export interface SidebarConfigResult {
 }
 
 const defaultSettings: SidebarSettings = { renderAfterSidebar: false }
+const maxSidebarConfigBytes = 64 * 1024
 
 export function globalConfigDirectory(location: SidebarConfigLocation): string {
   const xdg = (location.env ?? process.env).XDG_CONFIG_HOME
@@ -73,6 +74,23 @@ export function loadSidebarConfig(location: SidebarConfigLocation): SidebarConfi
   if (!selection) return { settings: { ...defaultSettings }, scope: "default" }
   let text: string
   try {
+    const info = statSync(selection.path)
+    if (!info.isFile()) {
+      return {
+        settings: { ...defaultSettings },
+        scope: selection.scope,
+        path: selection.path,
+        warning: `Failed to read ${selection.path}: not a regular file. Using the default sidebar placement.`,
+      }
+    }
+    if (info.size > maxSidebarConfigBytes) {
+      return {
+        settings: { ...defaultSettings },
+        scope: selection.scope,
+        path: selection.path,
+        warning: `Failed to read ${selection.path}: file is too large (maximum ${maxSidebarConfigBytes} bytes). Using the default sidebar placement.`,
+      }
+    }
     text = readFileSync(selection.path, "utf8")
   } catch (error) {
     if (isAbsent(error)) return { settings: { ...defaultSettings }, scope: "default" }

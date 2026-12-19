@@ -72,7 +72,7 @@ function stub(data: StubData = {}, calls: string[] = []) {
       return args.includes("closed") ? data.closed ?? emptyIssues : data.inProgress ?? emptyIssues
     }
     if (args[0] === "show") {
-      const response = data.show?.[args[1]]
+      const response = data.show?.[args[3]]
       if (response !== undefined) return response
     }
     throw new Error(`Unexpected br command: ${args.join(" ")}`)
@@ -184,7 +184,7 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "task-new", title: "New task", status: "in_progress" }],
     })
-    assert.deepEqual(calls.slice(4), ["show task-new --json"])
+    assert.deepEqual(calls.slice(4), ["show --json -- task-new"])
   })
 
   test("falls back to the most recent closed task when nothing is in progress", async () => {
@@ -200,7 +200,7 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "closed-new", title: "New closed", status: "closed" }],
     })
-    assert.deepEqual(calls.slice(4), ["show closed-new --json"])
+    assert.deepEqual(calls.slice(4), ["show --json -- closed-new"])
   })
 
   test("shows the epic of the most recently closed task", async () => {
@@ -226,7 +226,7 @@ describe("Beads sidebar snapshot", () => {
         { id: "epic-1.3", title: "Closed child", status: "closed" },
       ],
     })
-    assert.deepEqual(calls.slice(4), ["show closed-new --json", "ready --json", "show epic-1 --json"])
+    assert.deepEqual(calls.slice(4), ["show --json -- closed-new", "ready --json", "show --json -- epic-1"])
   })
 
   test("shows the epic of the most recent in-progress task", async () => {
@@ -244,7 +244,7 @@ describe("Beads sidebar snapshot", () => {
     assert.equal(snapshot.plan?.kind, "epic")
     assert.equal(snapshot.plan?.epicId, "epic-2")
     assert.deepEqual(snapshot.plan?.tasks, [{ id: "task-1", title: "Active task", status: "in_progress" }])
-    assert.deepEqual(calls.slice(4), ["show task-1 --json", "ready --json", "show epic-2 --json"])
+    assert.deepEqual(calls.slice(4), ["show --json -- task-1", "ready --json", "show --json -- epic-2"])
   })
 
   test("shows the epic block when br list omits the parent but br show provides it", async () => {
@@ -264,7 +264,7 @@ describe("Beads sidebar snapshot", () => {
     assert.equal(snapshot.plan?.kind, "epic")
     assert.equal(snapshot.plan?.epicId, "epic-2")
     assert.deepEqual(snapshot.plan?.tasks, [{ id: "task-1", title: "Active task", status: "in_progress" }])
-    assert.deepEqual(calls.slice(4), ["show task-1 --json", "ready --json", "show epic-2 --json"])
+    assert.deepEqual(calls.slice(4), ["show --json -- task-1", "ready --json", "show --json -- epic-2"])
   })
 
   test("shows a single row when the current task has no parent epic", async () => {
@@ -279,7 +279,7 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "closed-new", title: "New closed", status: "closed" }],
     })
-    assert.deepEqual(closedCalls.slice(4), ["show closed-new --json"])
+    assert.deepEqual(closedCalls.slice(4), ["show --json -- closed-new"])
 
     const inProgressCalls: string[] = []
     const inProgressSnapshot = await readSnapshot("/project", undefined, stub({
@@ -292,7 +292,7 @@ describe("Beads sidebar snapshot", () => {
       kind: "task",
       tasks: [{ id: "task-new", title: "New task", status: "in_progress" }],
     })
-    assert.deepEqual(inProgressCalls.slice(4), ["show task-new --json"])
+    assert.deepEqual(inProgressCalls.slice(4), ["show --json -- task-new"])
   })
 
   test("does not run br ready when the current task has no epic parent", async () => {
@@ -307,7 +307,25 @@ describe("Beads sidebar snapshot", () => {
       tasks: [{ id: "task-new", title: "New task", status: "in_progress" }],
     })
     assert.ok(!calls.includes("ready --json"))
-    assert.deepEqual(calls.slice(4), ["show task-new --json"])
+    assert.deepEqual(calls.slice(4), ["show --json -- task-new"])
+  })
+
+  test("passes the option terminator before task IDs from .beads", async () => {
+    const calls: string[] = []
+    const snapshot = await readSnapshot("/project", undefined, stub({
+      ready: emptyReady,
+      inProgress: JSON.stringify({
+        issues: [{ id: "--json", title: "Injected", status: "in_progress", updated_at: "2026-01-01T00:00:00Z" }],
+      }),
+      closed: emptyIssues,
+      show: { "--json": JSON.stringify([{ id: "--json", title: "Injected" }]) },
+    }, calls))
+
+    assert.deepEqual(snapshot.plan, {
+      kind: "task",
+      tasks: [{ id: "--json", title: "Injected", status: "in_progress" }],
+    })
+    assert.deepEqual(calls.slice(4), ["show --json -- --json"])
   })
 
   test("shows no plan when there is neither a closed nor an in-progress task", async () => {
@@ -336,7 +354,7 @@ describe("Beads sidebar snapshot", () => {
       if (args[0] === "ready") return emptyReady
       if (args[0] === "list" && args.includes("closed")) throw new Error("closed unsupported")
       if (args[0] === "list") return workspaceInProgress
-      if (args[0] === "show") return JSON.stringify([{ id: args[1], title: "New task" }])
+      if (args[0] === "show") return JSON.stringify([{ id: args[3], title: "New task" }])
       throw new Error(`Unexpected br command: ${args.join(" ")}`)
     })
     assert.deepEqual(unavailable.plan, {
@@ -362,7 +380,7 @@ describe("Beads sidebar snapshot", () => {
       if (args[0] === "ready") throw new Error("ready unsupported")
       if (args[0] === "list" && args.includes("in_progress")) return inProgress
       if (args[0] === "list") return emptyIssues
-      if (args[0] === "show" && args[1] === "task-1") return JSON.stringify([{ id: "task-1", title: "Active task", parent: "epic-2" }])
+      if (args[0] === "show" && args[3] === "task-1") return JSON.stringify([{ id: "task-1", title: "Active task", parent: "epic-2" }])
       throw new Error(`Unexpected br command: ${args.join(" ")}`)
     })
     assert.equal(failingReady.available, true)
