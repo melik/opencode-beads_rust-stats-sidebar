@@ -1,4 +1,4 @@
-name: npm publish
+name: Publish
 
 on:
   push:
@@ -38,15 +38,7 @@ jobs:
             exit 1
           fi
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Test
-        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=test-results.xml
-
-      - name: Summarize test results
-        if: always()
-        run: node scripts/test-summary.mjs test-results.xml "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/test
 
       - name: Type check
         run: npm run typecheck
