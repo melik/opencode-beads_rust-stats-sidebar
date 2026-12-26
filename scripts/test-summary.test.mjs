@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, test } from "node:test"
+import { describe, test } from "vitest"
 import { fileURLToPath } from "node:url"
 import { decodeXmlEntities, parseJUnitResults, summarize } from "./test-summary.mjs"
 
@@ -62,7 +62,7 @@ const failingXml = `<?xml version="1.0" encoding="utf-8"?>
 </testsuites>
 `
 
-const passingSummary = `# Node Test Report
+const passingSummary = `# Test Report
 
 ## Summary
 
@@ -71,7 +71,7 @@ Test Results: ✅ 4 passes · 4 total
 
 Job summary generated at run-time`
 
-const failingSummary = `# Node Test Report
+const failingSummary = `# Test Report
 
 ## Summary
 
@@ -88,6 +88,25 @@ Test Results: ❌ 1 passes · 4 total
 - todo later (/repo/delta.test.ts, todo)
 
 Job summary generated at run-time`
+
+// Mirrors Vitest's JUnit reporter: leaf <testcase> elements omit the file
+// attribute by default and carry the relative file path in classname.
+const vitestXml = `<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="1" errors="0" time="0.05">
+    <testsuite name="alpha.test.ts" timestamp="2026-12-05T00:00:00.000Z" hostname="runner" tests="2" failures="1" errors="0" skipped="0" time="0.03">
+        <testcase classname="alpha.test.ts" name="suite &gt; passes" time="0.001">
+        </testcase>
+        <testcase classname="alpha.test.ts" name="suite &gt; fails" time="0.002">
+            <failure message="expected 1 to be 2" type="AssertionError">AssertionError: expected 1 to be 2</failure>
+        </testcase>
+    </testsuite>
+    <testsuite name="scripts/beta.test.mjs" timestamp="2026-12-05T00:00:00.000Z" hostname="runner" tests="1" failures="0" errors="0" skipped="1" time="0.01">
+        <testcase classname="scripts/beta.test.mjs" name="skipped case" time="0">
+            <skipped/>
+        </testcase>
+    </testsuite>
+</testsuites>
+`
 
 describe("JUnit parsing", () => {
   test("counts leaf testcases across multiple files and nested suites", () => {
@@ -116,6 +135,18 @@ describe("JUnit parsing", () => {
       { name: "skips", file: "/repo/delta.test.ts", type: "skipped" },
       { name: "todo later", file: "/repo/delta.test.ts", type: "todo" },
     ])
+
+    // Vitest omits file attributes and uses <skipped/> without a type.
+    assert.deepEqual(parseJUnitResults(vitestXml), {
+      total: 3,
+      passed: 1,
+      failed: 1,
+      skipped: 1,
+      filesTotal: 2,
+      filesPassed: 1,
+      failures: [{ name: "suite > fails", file: "alpha.test.ts" }],
+      skips: [{ name: "skipped case", file: "scripts/beta.test.mjs", type: "" }],
+    })
   })
 
   test("returns null for non-JUnit documents", () => {
@@ -135,7 +166,7 @@ describe("summary rendering", () => {
 
   test("warns instead of reporting zero passes for empty results", () => {
     const summary = summarize(`<?xml version="1.0" encoding="utf-8"?>\n<testsuites>\n</testsuites>\n`)
-    assert.match(summary, /^# Node Test Report\n/)
+    assert.match(summary, /^# Test Report\n/)
     assert.match(summary, /⚠️ No test results/)
     assert.ok(!summary.includes("0 passes"))
     assert.match(summary, /Job summary generated at run-time$/)
@@ -143,7 +174,7 @@ describe("summary rendering", () => {
 
   test("warns instead of reporting success for malformed XML", () => {
     const summary = summarize("<html>nope</html>")
-    assert.match(summary, /^# Node Test Report\n/)
+    assert.match(summary, /^# Test Report\n/)
     assert.match(summary, /⚠️/)
     assert.ok(!summary.includes("passes ·"))
   })
@@ -158,39 +189,48 @@ describe("entity decoding", () => {
 })
 
 describe("command line", () => {
-  test("writes the summary to the output file", (t) => {
+  test("writes the summary to the output file", () => {
     const dir = mkdtempSync(join(tmpdir(), "test-summary-"))
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    const input = join(dir, "results.xml")
-    const output = join(dir, "summary.md")
-    writeFileSync(input, passingXml)
-    const result = spawnSync(process.execPath, [scriptPath, input, output], { encoding: "utf8" })
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(readFileSync(output, "utf8"), `${passingSummary}\n`)
+    try {
+      const input = join(dir, "results.xml")
+      const output = join(dir, "summary.md")
+      writeFileSync(input, passingXml)
+      const result = spawnSync(process.execPath, [scriptPath, input, output], { encoding: "utf8" })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readFileSync(output, "utf8"), `${passingSummary}\n`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
-  test("appends to an existing summary file", (t) => {
+  test("appends to an existing summary file", () => {
     const dir = mkdtempSync(join(tmpdir(), "test-summary-"))
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    const input = join(dir, "results.xml")
-    const output = join(dir, "summary.md")
-    writeFileSync(input, failingXml)
-    writeFileSync(output, "existing content\n")
-    const result = spawnSync(process.execPath, [scriptPath, input, output], { encoding: "utf8" })
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(readFileSync(output, "utf8"), `existing content\n${failingSummary}\n`)
+    try {
+      const input = join(dir, "results.xml")
+      const output = join(dir, "summary.md")
+      writeFileSync(input, failingXml)
+      writeFileSync(output, "existing content\n")
+      const result = spawnSync(process.execPath, [scriptPath, input, output], { encoding: "utf8" })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readFileSync(output, "utf8"), `existing content\n${failingSummary}\n`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
-  test("reports a warning when the results file is missing", (t) => {
+  test("reports a warning when the results file is missing", () => {
     const dir = mkdtempSync(join(tmpdir(), "test-summary-"))
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    const output = join(dir, "summary.md")
-    const result = spawnSync(process.execPath, [scriptPath, join(dir, "missing.xml"), output], { encoding: "utf8" })
-    assert.equal(result.status, 0, result.stderr)
-    const summary = readFileSync(output, "utf8")
-    assert.match(summary, /# Node Test Report/)
-    assert.match(summary, /⚠️ Test results could not be read/)
-    assert.ok(!summary.includes("0 passes"))
+    try {
+      const output = join(dir, "summary.md")
+      const result = spawnSync(process.execPath, [scriptPath, join(dir, "missing.xml"), output], { encoding: "utf8" })
+      assert.equal(result.status, 0, result.stderr)
+      const summary = readFileSync(output, "utf8")
+      assert.match(summary, /^# Test Report/)
+      assert.match(summary, /⚠️ Test results could not be read/)
+      assert.ok(!summary.includes("0 passes"))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("fails with usage when arguments are missing", () => {

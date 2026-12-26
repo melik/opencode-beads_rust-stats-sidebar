@@ -1,6 +1,6 @@
-// Generates the "Node Test Report" job summary from the JUnit XML produced by
-// Node's built-in test reporter. Dependency-free; the pure parsing/formatting
-// functions are exported for unit tests.
+// Generates the "Test Report" job summary from JUnit XML test results.
+// Dependency-free; the pure parsing/formatting functions are exported for
+// unit tests.
 //
 // Usage: node scripts/test-summary.mjs <junit-xml-file> <summary-output-file>
 // The summary is appended to <summary-output-file> (for example the file named
@@ -39,7 +39,7 @@ function parseAttributes(tagBody) {
 }
 
 // Returns the body and end index of the tag starting at tagStart, honoring
-// quoted attribute values. Node's JUnit reporter leaves ">" unescaped inside
+// quoted attribute values. Some JUnit reporters leave ">" unescaped inside
 // attribute values, so a naive [^>]* scan would cut tags short.
 function readTag(source, tagStart) {
   let quote = null
@@ -89,7 +89,9 @@ export function parseJUnitResults(xml) {
     const skippedTag = skippedStart === -1 ? null : readTag(children, skippedStart)
     tests.push({
       name: attributes.name ?? "",
-      file: attributes.file ?? "",
+      // Vitest omits the file attribute by default and puts the relative file
+      // path in classname; Node's reporter sets file explicitly.
+      file: attributes.file || attributes.classname || "",
       failed: "failure" in attributes || /<failure[\s/>]/.test(children),
       skipped: skippedStart !== -1,
       skipType: skippedTag === null ? "" : (parseAttributes(skippedTag.body).type ?? ""),
@@ -137,7 +139,7 @@ function formatEntry(name, file, note = "") {
 
 export function renderSummary(results) {
   const lines = [
-    "# Node Test Report",
+    "# Test Report",
     "",
     "## Summary",
     "",
@@ -158,7 +160,7 @@ export function renderSummary(results) {
 
 function renderUnavailable(reason) {
   return [
-    "# Node Test Report",
+    "# Test Report",
     "",
     "## Summary",
     "",

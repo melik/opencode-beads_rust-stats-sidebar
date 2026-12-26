@@ -42,11 +42,7 @@ jobs:
         run: npm ci
 
       - name: Test
-        env:
-          # Node parses test-runner flags only before positional file arguments,
-          # so `npm test -- --test-reporter=...` would silently drop them.
-          NODE_OPTIONS: --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results.xml
-        run: npm test
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=test-results.xml
 
       - name: Summarize test results
         if: always()

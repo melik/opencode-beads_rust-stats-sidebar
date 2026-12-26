@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { describe, test } from "node:test"
+import { describe, test } from "vitest"
 import { epicSummaryLine, progressBar, statisticLine, statusGlyph, taskLine } from "./display.ts"
 
 describe("Beads statistics display", () => {

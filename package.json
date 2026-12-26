@@ -39,7 +39,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test beads.test.ts config.test.ts display.test.ts i18n.test.ts package.test.ts scripts/test-summary.test.mjs",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm test && npm run typecheck"
   },
@@ -47,8 +47,9 @@
     "@opencode/plugin": "^2.4.5"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
     "typescript": "^5.6.0",
-    "@types/node": "^22.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.6.6",
